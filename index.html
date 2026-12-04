@@ -346,6 +346,10 @@
   .pill-good{background:var(--status-good-bg); color:var(--status-good-fg);}
   .pill-pending{background:var(--status-pending-bg); color:var(--status-pending-fg);}
   .pill-bad{background:var(--status-bad-bg); color:var(--status-bad-fg);}
+  .pill-completed-paid{background:#148a4d; color:#fff;}
+  .pill-completed-unpaid{background:var(--status-good-bg); color:var(--status-good-fg); border:2px solid var(--status-bad-fg); padding:1px 7px;}
+  .pill-scheduled-paid{background:var(--status-pending-bg); color:var(--status-pending-fg); border:2px solid var(--status-good-fg); padding:1px 7px;}
+  .pill-scheduled-unpaid{background:var(--status-pending-bg); color:var(--status-pending-fg); border:2px solid var(--status-bad-fg); padding:1px 7px;}
   .pill-neutral{background:var(--surface-3); color:var(--text-2);}
   .cleaner-chip{
     display:inline-flex; align-items:center; gap:5px; padding:2px 8px 2px 5px; border-radius:100px;
@@ -708,8 +712,17 @@ function addInterval(dateStr, type){
 function recurrenceLabel(type){
   return {weekly:'Раз в неделю', biweekly:'Раз в 2 недели', monthly:'Раз в месяц', every4weeks:'Раз в 4 недели', none:'Без повтора'}[type] || '';
 }
-function statusLabel(s){ return {scheduled:'Запланирован', completed:'Выполнен', cancelled:'Отменён'}[s] || s; }
-function statusPillClass(s){ return {scheduled:'pill-pending', completed:'pill-good', cancelled:'pill-bad'}[s] || 'pill-neutral'; }
+function orderIsPaid(o){ return o.paid === true || (o.paid == null && o.status==='completed'); }
+function orderIsCompleted(o){ return o.status==='completed'; }
+function orderIsScheduled(o){ return o.status==='scheduled'; }
+function statusLabel(o){
+  if(o.status==='cancelled') return 'Отменён';
+  return `${o.status==='completed'?'Выполнен':'Запланирован'} · ${orderIsPaid(o)?'оплачен':'не оплачен'}`;
+}
+function statusPillClass(o){
+  if(o.status==='cancelled') return 'pill-bad';
+  return `pill-${o.status==='completed'?'completed':'scheduled'}-${orderIsPaid(o)?'paid':'unpaid'}`;
+}
 function toast(msg){
   const el = document.getElementById('toast');
   el.textContent = msg;
@@ -819,7 +832,7 @@ function ordersForClient(clientId){
   return sortCancelledLast(state.orders.filter(o=>o.clientId===clientId).sort((a,b)=> (b.date+ (b.time||'')).localeCompare(a.date+(a.time||''))));
 }
 function clientLTV(clientId){
-  return state.orders.filter(o=>o.clientId===clientId && o.status==='completed' && !o.isRange).reduce((s,o)=>s+(Number(o.amount)||0),0);
+  return state.orders.filter(o=>o.clientId===clientId && orderIsCompleted(o) && !o.isRange).reduce((s,o)=>s+(Number(o.amount)||0),0);
 }
 function clientLastOrder(clientId){
   const list = ordersForClient(clientId).filter(o=>o.status!=='cancelled');
@@ -832,7 +845,10 @@ function monthBounds(year, month){
   return [from, to];
 }
 function incomeInRange(from, to){
-  return state.orders.filter(o=>o.status==='completed' && !o.isRange && o.date>=from && o.date<=to).reduce((s,o)=>s+(Number(o.amount)||0),0);
+  return state.orders.filter(o=>orderIsCompleted(o) && orderIsPaid(o) && !o.isRange && o.date>=from && o.date<=to).reduce((s,o)=>s+(Number(o.amount)||0),0);
+}
+function debtInRange(from, to){
+  return state.orders.filter(o=>orderIsCompleted(o) && !orderIsPaid(o) && !o.isRange && o.date>=from && o.date<=to).reduce((s,o)=>s+(Number(o.amount)||0),0);
 }
 function expensesInRange(from, to){
   return state.expenses.filter(e=>e.date>=from && e.date<=to).reduce((s,e)=>s+(Number(e.amount)||0),0);
@@ -1116,7 +1132,7 @@ function autoCompletePastOrders(){
   const nowTime = new Date().toTimeString().slice(0,5);
   state.orders
     .filter(o => o.status==='scheduled' && !o.isRange && (o.date < todayStr || (o.date===todayStr && nowTime>='20:00')))
-    .forEach(o => updateDocById('orders', o.id, {status:'completed'}));
+    .forEach(o => updateDocById('orders', o.id, {status:'completed', paid:orderIsPaid(o)}));
 }
 function renderLogin(errorMsg){
   document.getElementById('modalRoot').innerHTML = '';
@@ -1398,6 +1414,7 @@ document.addEventListener('keydown', e=>{ if(e.key==='Escape' && state.modal) cl
 function renderDashboard(){
   const p = periodBounds(state.dashPeriod, state.dashCustomFrom, state.dashCustomTo);
   const income = incomeInRange(p.from, p.to);
+  const debt = debtInRange(p.from, p.to);
   const prevIncome = incomeInRange(p.prevFrom, p.prevTo);
   const expenses = expensesInRange(p.from, p.to);
   const prevExpenses = expensesInRange(p.prevFrom, p.prevTo);
@@ -1427,6 +1444,7 @@ function renderDashboard(){
         <div class="kpi-top"><span class="kpi-label">Доход ${p.label}</span><span class="kpi-icon on-accent">${ICONS.finances}</span></div>
         <div class="kpi-row"><span class="kpi-value">${formatMoney(income)}</span>${changePillHtml(incomeChange)}</div>
         <div class="kpi-note">Пред. период: ${formatMoney(prevIncome)}</div>
+        <div class="kpi-note" style="color:#fff; font-weight:700;">Должники: ${formatMoney(debt)}</div>
       </div>
       <div class="kpi-tile">
         <div class="kpi-top"><span class="kpi-label">Расходы</span><span class="kpi-icon dark">${ICONS.trash}</span></div>
@@ -1511,7 +1529,7 @@ function renderOrderRow(o, opts){
       </div>
       <div class="row-end">
         <div class="num" style="font-weight:600">${formatOrderAmount(o)}</div>
-        <span class="pill ${statusPillClass(o.status)}" style="margin-top:3px;">${statusLabel(o.status)}</span>
+        <span class="pill ${statusPillClass(o)}" style="margin-top:3px;">${statusLabel(o)}</span>
       </div>
     </div>`;
 }
@@ -1559,7 +1577,7 @@ async function submitRestoreOrderForm(ev, orderId){
   const time = document.getElementById('rf_time').value;
   const amount = Number(document.getElementById('rf_amount').value)||0;
   if(!date) return false;
-  await updateDocById('orders', orderId, {date, time, amount, status:'scheduled'});
+  await updateDocById('orders', orderId, {date, time, amount, status:'scheduled', paid:false});
   closeModal();
   toast('Заказ восстановлен');
   return false;
@@ -1597,7 +1615,7 @@ async function submitRepeatOrderForm(ev, orderId){
     clientId: src.clientId, clientName: src.clientName,
     date, time,
     amount: src.amount ?? 0, isRange: !!src.isRange, amountMin: src.amountMin ?? null, amountMax: src.amountMax ?? null,
-    status: 'scheduled',
+    status: 'scheduled', paid: false,
     service: src.service || '', serviceId: src.serviceId ?? null, area: src.area ?? null,
     notes: src.notes || '',
     cleanerIds: src.cleanerIds || [], cleanerNames: src.cleanerNames || [],
@@ -2031,7 +2049,7 @@ function renderScheduleOrderCard(o, opts){
         <div class="sched-card-title">${esc(title)} ${o.seriesId?ICONS.repeat:''}</div>
         <div class="sched-card-datetime">
           <span class="sched-card-when">${formatDateTimeSched(o.date, o.time)}</span>
-          <span class="pill ${statusPillClass(o.status)}">${statusLabel(o.status)}</span>
+          <span class="pill ${statusPillClass(o)}">${statusLabel(o)}</span>
         </div>
         ${metaLine}
         <div class="sched-card-row2">
@@ -2064,7 +2082,7 @@ function renderScheduleTableRow(o, opts){
       <td>${esc(title)} ${o.seriesId?ICONS.repeat:''}</td>
       <td>${esc(name)}</td>
       <td>${phone ? `<a href="${telHref}" style="color:inherit;">${esc(phone)}</a>` : '—'}</td>
-      <td><span class="sched-card-when">${formatDateTimeSched(o.date, o.time)}</span> <span class="pill ${statusPillClass(o.status)}" style="margin-left:6px;">${statusLabel(o.status)}</span></td>
+      <td><span class="sched-card-when">${formatDateTimeSched(o.date, o.time)}</span> <span class="pill ${statusPillClass(o)}" style="margin-left:6px;">${statusLabel(o)}</span></td>
       <td>${o.service ? `${color?`<span class="service-dot" style="background:${color}"></span>`:''}${esc(o.service)}` : '—'}</td>
       <td class="num">${o.area ? o.area+' м²' : '—'}</td>
       <td class="num" style="font-weight:700;">${formatOrderAmount(o)}</td>
@@ -2303,8 +2321,10 @@ function modalOrderForm(m){
           <div class="field">
             <label>Статус</label>
             <select id="of_status">
-              <option value="scheduled" ${!o||o.status==='scheduled'?'selected':''}>Запланирован</option>
-              <option value="completed" ${o?.status==='completed'?'selected':''}>Выполнен</option>
+              <option value="scheduled-unpaid" ${!o||(orderIsScheduled(o)&&!orderIsPaid(o))?'selected':''}>Запланирован · не оплачен</option>
+              <option value="scheduled-paid" ${o&&orderIsScheduled(o)&&orderIsPaid(o)?'selected':''}>Запланирован · оплачен</option>
+              <option value="completed-unpaid" ${o&&orderIsCompleted(o)&&!orderIsPaid(o)?'selected':''}>Выполнен · не оплачен</option>
+              <option value="completed-paid" ${o&&orderIsCompleted(o)&&orderIsPaid(o)?'selected':''}>Выполнен · оплачен</option>
               <option value="cancelled" ${o?.status==='cancelled'?'selected':''}>Отменён</option>
             </select>
           </div>
@@ -2492,7 +2512,9 @@ async function submitOrderForm(ev, editId){
   errEl.hidden = true;
   const date = document.getElementById('of_date').value;
   const time = document.getElementById('of_time').value;
-  const status = document.getElementById('of_status').value;
+  const statusChoice = document.getElementById('of_status').value;
+  const status = statusChoice==='cancelled' ? 'cancelled' : statusChoice.split('-')[0];
+  const paid = statusChoice.endsWith('-paid');
   const isRange = !!document.getElementById('of_range_toggle')?.checked;
   let amount = 0, amountMin = null, amountMax = null;
   if(isRange){
@@ -2520,7 +2542,7 @@ async function submitOrderForm(ev, editId){
   if(!date){ errEl.textContent='Укажите дату заказа'; errEl.hidden=false; return false; }
 
   if(editId){
-    await updateDocById('orders', editId, {date, time, amount, isRange, amountMin, amountMax, status, service, serviceId, area, notes, cleanerIds, cleanerNames});
+    await updateDocById('orders', editId, {date, time, amount, isRange, amountMin, amountMax, status, paid, service, serviceId, area, notes, cleanerIds, cleanerNames});
     closeModal();
     toast('Заказ обновлён');
     return false;
@@ -2547,7 +2569,7 @@ async function submitOrderForm(ev, editId){
   }
 
   const recurrence = document.getElementById('of_recurrence')?.value || 'none';
-  const base = { clientId, clientName, time, amount, isRange, amountMin, amountMax, status, service, serviceId, area, notes, cleanerIds, cleanerNames };
+  const base = { clientId, clientName, time, amount, isRange, amountMin, amountMax, status, paid, service, serviceId, area, notes, cleanerIds, cleanerNames };
 
   if(recurrence === 'none'){
     const newId = await addDoc('orders', { ...base, date, seriesId:null, recurrenceType:'none', createdAt:new Date().toISOString() });
@@ -2727,6 +2749,7 @@ function renderFinances(){
   const singleMonth = singleCalendarMonth(p.from, p.to);
   ensureSalaryExpensesSynced(); // fire-and-forget; no-op once amounts already match — always per calendar month, not tied to the period shown here
   const totalIncome = incomeInRange(p.from, p.to);
+  const totalDebt = debtInRange(p.from, p.to);
   const totalExpense = expensesInRange(p.from, p.to);
   const prevIncome = incomeInRange(p.prevFrom, p.prevTo);
   const prevExpense = expensesInRange(p.prevFrom, p.prevTo);
@@ -2742,8 +2765,9 @@ function renderFinances(){
   });
 
   const incomeItems = state.orders
-    .filter(o=>o.status==='completed' && !o.isRange && o.date>=p.from && o.date<=p.to)
+    .filter(o=>orderIsCompleted(o) && !o.isRange && o.date>=p.from && o.date<=p.to)
     .sort((a,b)=> b.date.localeCompare(a.date));
+  const paidIncomeCount = incomeItems.filter(orderIsPaid).length;
   const expenseItems = state.expenses
     .filter(e=>e.date>=p.from && e.date<=p.to)
     .sort((a,b)=> b.date.localeCompare(a.date));
@@ -2762,6 +2786,7 @@ function renderFinances(){
         <div class="kpi-label">Доход ${p.label}</div>
         <div class="kpi-row"><span class="kpi-value pos">${formatMoney(totalIncome)}</span>${changePillHtml(pctChange(totalIncome, prevIncome))}</div>
         <div class="kpi-note">Пред. период: ${formatMoney(prevIncome)}</div>
+        <div class="kpi-note" style="color:var(--status-pending-fg); font-weight:700;">Должники: ${formatMoney(totalDebt)}</div>
       </div>
       <div class="kpi-tile">
         <div class="kpi-label">Расход ${p.label}</div>
@@ -2823,19 +2848,19 @@ function renderFinances(){
     <div class="two-col-even">
       <div class="panel">
         <div class="panel-head">
-          <div><h2>Доходы</h2><div class="sub">${incomeItems.length} оплаченных заказов ${p.label}</div></div>
+          <div><h2>Доходы</h2><div class="sub">Оплачено: ${paidIncomeCount} · Долгов: ${incomeItems.length-paidIncomeCount} ${p.label}</div></div>
         </div>
         <div class="row-list row-list-scroll">
           ${incomeItems.length===0 ? `<div class="empty-note">За выбранный период выполненных заказов пока нет</div>` :
             incomeItems.map(o=>`
               <div class="row-item">
-                <div class="row-avatar" style="background:var(--status-good-bg); color:var(--status-good-fg); font-size:11px;">${formatDateShort(o.date)}</div>
+                <div class="row-avatar" style="background:var(--status-${orderIsPaid(o)?'good':'pending'}-bg); color:var(--status-${orderIsPaid(o)?'good':'pending'}-fg); font-size:11px;">${formatDateShort(o.date)}</div>
                 <div class="row-main">
                   <div class="row-title">${esc(o.clientName||'Клиент удалён')}</div>
-                  <div class="row-sub">${esc((o.cleanerNames||[]).join(', ')||'Без клинера')}</div>
+                  <div class="row-sub">${esc((o.cleanerNames||[]).join(', ')||'Без клинера')}${orderIsPaid(o)?'':' · Долг'}</div>
                 </div>
                 <div class="row-end" style="display:flex; align-items:center; gap:8px;">
-                  <div class="num" style="font-weight:600; color:var(--status-good-fg);">+${formatOrderAmount(o)}</div>
+                  <div class="num" style="font-weight:600; color:var(--status-${orderIsPaid(o)?'good':'pending'}-fg);">${orderIsPaid(o)?'+':''}${formatOrderAmount(o)}</div>
                 </div>
               </div>`).join('')}
         </div>
