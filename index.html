@@ -418,10 +418,18 @@
     width:100%;
   }
   .client-card:hover{border-color:var(--accent);}
+  .client-card.has-debt{border:2px solid var(--status-bad-fg);}
+  .client-card.has-debt:hover{border-color:var(--status-bad-fg);}
   /* Safari doesn't stretch flex children of a <button>, so force direct children
      to full width — otherwise rows (esp. LTV) shrink-wrap: amount glued to the
      label, divider stops short of the card edge. */
   .client-card > *{width:100%;}
+  .client-debt-badge{
+    align-self:flex-end; width:max-content; max-width:100%; margin-left:auto;
+    padding:5px 11px; border-radius:var(--radius-pill);
+    background:var(--status-bad-bg); color:var(--status-bad-fg);
+    font-size:11.5px; font-weight:700; white-space:nowrap; text-align:center;
+  }
   .client-card-top{display:flex; align-items:center; gap:10px;}
   .client-card .ltv{margin-top:auto; display:flex; justify-content:space-between; align-items:baseline; padding-top:9px; border-top:1px solid var(--border-soft);}
   .client-card .ltv b{font-family:'IBM Plex Mono'; font-size:15px;}
@@ -1757,10 +1765,16 @@ function renderClients(){
 }
 function renderClientGrid(){
   const q = state.clientSearch.trim().toLowerCase();
+  const debtByClient = new Map();
+  for(const o of state.orders){
+    if(!orderIsCompleted(o) || orderIsPaid(o) || o.isRange || !o.clientId) continue;
+    const amount = Number(o.amount)||0;
+    if(amount>0) debtByClient.set(o.clientId, (debtByClient.get(o.clientId)||0)+amount);
+  }
   const list = state.clients.filter(c=>{
     if(!q) return true;
     return (c.name||'').toLowerCase().includes(q) || (c.phone||'').toLowerCase().includes(q) || (c.address||'').toLowerCase().includes(q);
-  });
+  }).sort((a,b)=>Number(debtByClient.has(b.id))-Number(debtByClient.has(a.id)));
   if(list.length===0){
     return `<div class="panel"><div class="empty-note">${state.clients.length===0?'Клиентов пока нет — добавьте первого.':'Ничего не найдено'}</div></div>`;
   }
@@ -1769,8 +1783,10 @@ function renderClientGrid(){
       ${list.map(c=>{
         const ltv = clientLTV(c.id);
         const last = clientLastOrder(c.id);
+        const debt = debtByClient.get(c.id)||0;
         return `
-        <button class="client-card" onclick="openClientDetail('${c.id}')">
+        <button class="client-card ${debt?'has-debt':''}" onclick="openClientDetail('${c.id}')">
+          ${debt ? `<span class="client-debt-badge">Долг: ${formatMoney(debt)}</span>` : ''}
           <div class="client-card-top">
             <div class="row-avatar">${initials(c.name)}</div>
             <div class="row-main">
