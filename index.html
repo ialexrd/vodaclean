@@ -425,13 +425,15 @@
      label, divider stops short of the card edge. */
   .client-card > *{width:100%;}
   .client-debt-badge{
-    align-self:flex-end; width:max-content; max-width:100%; margin-left:auto;
-    padding:5px 11px; border-radius:var(--radius-pill);
+    flex:0 0 auto; width:max-content; max-width:100%;
+    padding:4px 9px; border-radius:var(--radius-pill);
     background:var(--status-bad-bg); color:var(--status-bad-fg);
     font-size:11.5px; font-weight:700; white-space:nowrap; text-align:center;
   }
   .client-card-top{display:flex; align-items:center; gap:10px;}
-  .client-card .ltv{margin-top:auto; display:flex; justify-content:space-between; align-items:baseline; padding-top:9px; border-top:1px solid var(--border-soft);}
+  .client-card .ltv{margin-top:auto; display:flex; justify-content:space-between; align-items:center; gap:8px; padding-top:9px; border-top:1px solid var(--border-soft);}
+  .client-card .ltv-left{display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 8px; min-width:0;}
+  .client-card:not(.has-debt) .ltv-left{width:100%; justify-content:space-between;}
   .client-card .ltv b{font-family:'IBM Plex Mono'; font-size:15px;}
 
   /* ---------- Calendar ---------- */
@@ -1786,7 +1788,6 @@ function renderClientGrid(){
         const debt = debtByClient.get(c.id)||0;
         return `
         <button class="client-card ${debt?'has-debt':''}" onclick="openClientDetail('${c.id}')">
-          ${debt ? `<span class="client-debt-badge">Долг: ${formatMoney(debt)}</span>` : ''}
           <div class="client-card-top">
             <div class="row-avatar">${initials(c.name)}</div>
             <div class="row-main">
@@ -1795,7 +1796,7 @@ function renderClientGrid(){
             </div>
           </div>
           <div class="row-sub">${last ? 'Последний заказ: '+formatDateShort(last.date)+' · '+formatOrderAmount(last) : 'Заказов ещё не было'}</div>
-          <div class="ltv"><span style="font-size:11px; color:var(--text-3); font-weight:600; text-transform:uppercase;">LTV</span><b>${formatMoney(ltv)}</b></div>
+          <div class="ltv"><span class="ltv-left"><span style="font-size:11px; color:var(--text-3); font-weight:600; text-transform:uppercase;">LTV</span><b>${formatMoney(ltv)}</b></span>${debt ? `<span class="client-debt-badge">Долг: ${formatMoney(debt)}</span>` : ''}</div>
         </button>`;
       }).join('')}
     </div>`;
